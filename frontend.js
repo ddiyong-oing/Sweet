@@ -1894,6 +1894,24 @@ try {
     return { mt, glyphH, top: it.y + (it.h - glyphH) / 2, baseline };
   }
 
+  // Use the ink edge on the target canvas, not summed layout advances.
+  // The preview and exported canvas can resolve glyphs/spacing differently.
+  function dialogueBandRight(ctx, it) {
+    let right = 0;
+    ctx.save();
+    for (const seg of it.line.segs) {
+      const text = seg.text.trimEnd();
+      if (!text) continue;
+      const style = it.isTitle || seg.style.nm ? { ...seg.style, b: true } : seg.style;
+      ctx.font = L.fontString(style, it.size, it.family);
+      const m = ctx.measureText(text);
+      const ink = m.actualBoundingBoxRight;
+      right = Math.max(right, seg.x + (Number.isFinite(ink) && ink > 0 ? ink : m.width));
+    }
+    ctx.restore();
+    return right;
+  }
+
   function drawMarksBehind(ctx, it, theme) {
     const g = lineGeom(ctx, it);
     for (const r of runsOf(it, 'hl')) {
@@ -2580,7 +2598,10 @@ try {
         const g = lineGeom(ctx, d.it), bc = d.color || look.dlgColor || theme.accent;
         ctx.fillStyle = rgba(bc, look.dlgAlpha != null ? look.dlgAlpha * 0.6 : (theme.dark ? 0.34 : 0.24));
         const y0 = g.baseline - g.glyphH * 0.40, hh = g.glyphH * 0.52;
-        roundRect(ctx, d.it.x - 2, y0, d.it.line.w + 4, hh, Math.min(3, hh / 2)); ctx.fill();
+        const right = dialogueBandRight(ctx, d.it);
+        if (right > 0) {
+          roundRect(ctx, d.it.x - 2, y0, right + 4, hh, Math.min(3, hh / 2)); ctx.fill();
+        }
       }
       else if (d.type === 'bar') { ctx.fillStyle = d.color || look.dlgColor || theme.accent; ctx.globalAlpha = look.dlgAlpha != null ? look.dlgAlpha : 0.85; roundRect(ctx, d.x, d.y, d.w, d.h, d.w / 2); ctx.fill(); ctx.globalAlpha = 1; }
     }
