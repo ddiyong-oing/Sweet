@@ -1,9 +1,8 @@
 {
   "name": "스위트",
   "identifier": "sweet_lv",
-  "version": "5.2.4-lv.2",
+  "version": "5.2.4-lv.3",
   "author": "muz · Lumiverse port by Codex",
-  "homepage": "https://github.com/mywishluv/myccwish",
   "description": "문단 선택, 이름 변경, 꾸미기, 이미지 저장. 카메라 버튼을 길게 눌러 메뉴를 열 수 있습니다.",
   "permissions": [],
   "entry_backend": "backend.js",

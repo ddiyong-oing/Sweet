@@ -22,7 +22,6 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 */
 // Sweet · based on 5.2.4 by muz (MIT) · Lumiverse adaptation
-// https://github.com/mywishluv/myccwish
 export function setup(ctx){
 const modules={}, commands=[], GM_registerMenuCommand=(name,fn)=>commands.push([name,fn]);
 const ac=new AbortController();
@@ -2828,16 +2827,37 @@ try {
   const UNIT_SEL = '.not-wrtn-markdown, .wrtn-codeblock, pre, p, li, h1, h2, h3, h4, h5, h6, hr, img, table, blockquote';
 
   // 말풍선 안에서 서로 겹치지 않는 문단들
+  // Lumiverse renders ordinary Markdown and open shadow-root HTML islands side by side.
   function getUnits(bubble) {
-    const cands = Array.from(bubble.querySelectorAll(UNIT_SEL))
-      .filter(el => el.closest(SELECTORS.bubble) === bubble && (isVisible(el) || (el.tagName === 'IMG' && imgSrc(el) && bigImage(el))));
-    let units = cands.filter(el => !cands.some(p => p !== el && p.contains(el)));
-    if (!units.length) units = [bubble];
-    const extra = groupImages(bubble);
-    if (extra.length) {
-      units = units.concat(extra).sort(visualOrder);
+    const units = [];
+    function read(root) {
+      const before = units.length;
+      const selector = UNIT_SEL + ',[data-lumiverse-html-island],[data-message-prose],div[class*="prose"]';
+      for (const el of root.querySelectorAll(selector)) {
+        if (el.closest('[data-spindle-mount], [data-long-message-toggle], [data-reasoning-toggle], [aria-hidden="true"], script, style, textarea, select')) continue;
+        if (el.closest('button') && el.tagName !== 'IMG' && !el.querySelector('img')) continue;
+        if (el.matches('[data-lumiverse-html-island]') && el.shadowRoot) {
+          read(el.shadowRoot);
+          continue;
+        }
+        if (el.parentElement?.closest(UNIT_SEL)) continue;
+        if (!el.matches(UNIT_SEL) && el.querySelector(UNIT_SEL + ', [data-lumiverse-html-island]')) continue;
+        if (!isVisible(el) && !(el.tagName === 'IMG' && imgSrc(el) && bigImage(el))) continue;
+        if (el.tagName === 'IMG' && !bigImage(el)) continue;
+        if (el.tagName !== 'IMG' && el.tagName !== 'HR' && !el.textContent.trim() && !el.querySelector('img')) continue;
+        if (units.length > before && units[units.length-1].contains(el)) continue;
+        units.push(el);
+      }
+      if (root.host && units.length === before) {
+        for (const el of root.children) {
+          if (isVisible(el) && el.textContent.trim() && !el.matches('script,style,button,textarea,select')) units.push(el);
+        }
+      }
     }
-    return units;
+    read(bubble);
+    if (!units.length && bubble.textContent.trim()) units.push(bubble);
+    const extra = groupImages(bubble);
+    return extra.length ? units.concat(extra).sort(visualOrder) : units;
   }
 
   // 크랙이 글 상자 밖(같은 메시지 묶음 안)에 띄우는 이미지 — 그 묶음의 첫 말풍선에 붙인다
@@ -3388,7 +3408,14 @@ const CC_CSS = "/* ===== 아이폰 느낌 기본값 ===== */\n.cc-root {\n  --bg
   <div class="pickbar hidden" id="pickbar">
     <div class="step" id="pk-step">1</div>
     <div class="msg"><b id="pk-title"></b><span id="pk-sub"></span></div>
+    <button class="pill" id="sweet-list">목록</button>
     <button class="pill" id="pk-cancel">취소</button>
+  </div>
+  <div id="sweet-choices" class="hidden" role="dialog" aria-labelledby="sweet-title">
+    <div class="sweet-card">
+      <div class="sweet-head"><strong id="sweet-title"></strong><button id="sweet-back" class="pill">채팅으로</button></div>
+      <div id="sweet-rows"></div>
+    </div>
   </div>
 
   <div class="app hidden" id="app">
@@ -3812,6 +3839,20 @@ const CC_CSS = "/* ===== 아이폰 느낌 기본값 ===== */\n.cc-root {\n  --bg
       .cc-run { background: rgba(38,38,41,.96); color: #F4F4F6; border-color: rgba(255,255,255,.15); }
     }
   `;
+  launcherStyle.textContent += `
+    #pickbar { gap: 6px }
+    #pickbar .pill { flex:none; padding: 8px 10px; min-height:38px }
+    #pickbar #pk-title { font-size:14px; word-break:keep-all }
+    #sweet-choices { position:absolute; inset:0; z-index:5; background:rgba(0,0,0,.28);display:flex;align-items:flex-end;justify-content:center }
+    .sweet-card { width:min(100%,540px); max-height:80%; background:var(--bg);color:var(--label);border-radius:20px 20px 0 0;padding:14px 16px calc(16px + var(--safe-b));display:flex;flex-direction:column;gap:10px }
+    .sweet-head {display:flex;align-items:center;justify-content:space-between;flex:none}
+    #sweet-rows {position:relative;min-height:0;overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y}
+    #sweet-rows button {display:block; width:100%; min-height:48px; text-align:left; font-size:14px; line-height:1.6; padding:12px; border:1px solid var(--sep); border-radius:12px; background:var(--cell); color:var(--label); margin-bottom:6px; overflow-wrap:anywhere}
+    #sweet-rows button:active { background:var(--cell-press) }
+    #sweet-rows button span { font-weight:600; color:var(--blue); display:inline-block; min-width:2em }
+    #sweet-rows button.sweet-selected { border-color:var(--orange) }
+    #sweet-rows button.sweet-selected span { color:var(--orange); margin-right:8px }
+  `;
   shadow.appendChild(launcherStyle);
 
   const $ = id => shadow.getElementById(id);
@@ -3924,6 +3965,11 @@ const CC_CSS = "/* ===== 아이폰 느낌 기본값 ===== */\n.cc-root {\n  --bg
 
   const pageStyle = document.createElement('style');
   pageStyle.textContent = `
+    /* Cream forwards ordinary long-presses to the outer card. Restore hit testing
+       strictly during the pick session, without modifying any theme rules. */
+    body.cc-picking [data-component="MinimalMessage"] [data-component="MessageContent"] {
+      pointer-events: auto !important;
+    }
     body.cc-picking ${P.SELECTORS.bubble} :is(p, li, h1, h2, h3, h4, h5, h6, pre, table, blockquote, hr, img, .not-wrtn-markdown, .wrtn-codeblock),
     body.cc-picking .cc-unit-self { cursor: pointer !important; border-radius: 6px; transition: background-color .12s, box-shadow .12s; }
     body.cc-picking ${P.SELECTORS.bubble} :is(p, li, h1, h2, h3, h4, h5, h6, pre, table, blockquote, .not-wrtn-markdown, .wrtn-codeblock):hover { background-color: rgba(0,122,255,.10) !important; box-shadow: 0 0 0 3px rgba(0,122,255,.10) !important; }
@@ -3945,6 +3991,7 @@ const CC_CSS = "/* ===== 아이폰 느낌 기본값 ===== */\n.cc-root {\n  --bg
     if (editorOpen) return;
     if (!P.getBubbles().length) { toast('메시지를 찾지 못했어요. 루미버스 채팅방에서 눌러 주세요.'); return; }
     stopPicking(true);
+    pickScope=chatScope();
     stage = 'start';
     document.body.classList.add('cc-picking');
     updateLauncher();
@@ -3952,6 +3999,14 @@ const CC_CSS = "/* ===== 아이폰 느낌 기본값 ===== */\n.cc-root {\n  --bg
   }
   function stopPicking(silent) {
     stage = 'idle';
+    clearTimeout(finishTimer);finishTimer=0;
+    clearTimeout(seenTimer);
+    finger=null;suppress=null;pickScope=null;
+    closeChoices();
+    for(const item of seen)item.el?.classList?.remove('cc-picked','cc-start');
+    seen=[];seenKeys.clear();
+    for(const style of markStyles.values())style.remove();
+    markStyles.clear();
     try { seenObserver.disconnect(); } catch (e) { /* 무시 */ }
     if (start && start.el) start.el.classList.remove('cc-start');
     start = null;
@@ -3963,23 +4018,128 @@ const CC_CSS = "/* ===== 아이폰 느낌 기본값 ===== */\n.cc-root {\n  --bg
   }
   $('pk-cancel').addEventListener('click', () => stopPicking());
 
+  // Resolve both a retargeted WebView tap and clicks on nested dialogue spans.
+  const excluded = 'input,textarea,select,[contenteditable=true],[data-long-message-toggle],[data-reasoning-toggle],[data-spindle-mount],button:not(:has(img)),[role=dialog]';
   function unitFromEvent(e) {
-    let bubble = e.target.closest && e.target.closest(P.SELECTORS.bubble);
-    if (!bubble && e.target.tagName === 'IMG') {
-      const group = e.target.closest(P.SELECTORS.group);
-      bubble = group && group.querySelector(P.SELECTORS.bubble);
-      if (bubble && P.getUnits(bubble).includes(e.target)) return { el: e.target, bubble };
-      return null;
-    }
+    const path = e.composedPath();
+    if (path.includes(host)) return null;
+    const target = path.find(n => n instanceof Element);
+    if (!target) return null;
+    const card = path.find(n=>n.matches?.('[data-message-id][data-part]'));
+    if (!card) return null;
+    if (path.slice(0,path.indexOf(card)).some(n=>n.matches?.(excluded))) return null;
+    const bubble = path.find(n=>n.matches?.(P.SELECTORS.bubble)) || card.querySelector(P.SELECTORS.bubble);
     if (!bubble) return null;
-    const units = P.getUnits(bubble);
-    const el = units.find(u => u === e.target || u.contains(e.target)) || (units.length === 1 ? units[0] : null);
+    const x=e.clientX, y=e.clientY;
+    const units=P.getUnits(bubble);
+    let el=units.find(n=>path.includes(n));
+    if (!el) {
+      // Android may retarget a tap to a non-interactive container.
+      let distance=7;
+      for (const n of units) {
+        const r=n.getBoundingClientRect();
+        if (x<r.left-2 || x>r.right+2) continue;
+        const dy=Math.max(0,r.top-y,y-r.bottom);
+        if (dy<distance) { el=n; distance=dy; }
+      }
+    }
     if (!el) return null;
-    if (P.isCodeUnit(el)) return { el, bubble, part: P.partAt(el, e.clientX, e.clientY) };
-    return { el, bubble };
+    return P.isCodeUnit(el) ? {el,bubble,part:P.partAt(el,x,y)} : {el,bubble};
   }
+
+  let finger=null, suppress=null, finishTimer=0, pickScope=null;
+  const chatScope=()=>document.querySelector('[data-spindle-mount="chat_bottom_dock"]')?.getAttribute('data-spindle-scope') || '';
+  function sameChat(){
+    if (pickScope !== chatScope()) {stopPicking();return false;}
+    return true;
+  }
+  function tryPick(u) {
+    if (!u || stage==='idle' || finishTimer || !sameChat()) return;
+    try {
+      selectUnit(u);
+    } catch (error) {
+      stopPicking();
+      toast('선택을 다시 시작해 주세요. 목록에서도 문단을 고를 수 있어요.',3500);
+      console.warn('[Sweet] paragraph selection', error.name);
+    }
+  }
+  const activeTap=e=>stage!=='idle' && !e.composedPath().includes(host);
+  listen(window,'pointerdown',e=>{
+    if (!activeTap(e)) return;
+    finger=null;
+    if (!e.isPrimary || e.button!==0 || e.pointerType==='mouse') return;
+    finger={id:e.pointerId,x:e.clientX,y:e.clientY,at:performance.now()};
+    suppress=null;
+  },true);
+  listen(window,'pointermove',e=>{
+    if(finger && e.pointerId===finger.id && Math.hypot(e.clientX-finger.x,e.clientY-finger.y)>10) finger=null;
+  },{capture:true,passive:true});
+  listen(window,'pointercancel',()=>{finger=null},true);
+  listen(window,'pointerup',e=>{
+    const f=finger; finger=null;
+    if(!f || f.id!==e.pointerId || !activeTap(e))return;
+    suppress={x:e.clientX,y:e.clientY,at:performance.now()};
+    if(performance.now()-f.at>550 || Math.hypot(e.clientX-f.x,e.clientY-f.y)>10)return;
+    tryPick(unitFromEvent(e));
+  },true);
+  listen(window,'click',e=>{
+    if(!activeTap(e))return;
+    const u=unitFromEvent(e);
+    if(!u)return;
+    e.preventDefault();e.stopImmediatePropagation();
+    const last=suppress;suppress=null;
+    if(last && performance.now()-last.at<750 && Math.hypot(e.clientX-last.x,e.clientY-last.y)<24)return;
+    tryPick(u);
+  },true);
+
+  // Accessible fallback: the same selection engine, entirely inside Sweet's own UI.
+  function closeChoices(){
+    $('sweet-choices').classList.add('hidden');
+    $('sweet-rows').replaceChildren();
+  }
+  function showChoices(){
+    if(stage==='idle'||finishTimer||!sameChat())return;
+    const rows=$('sweet-rows');
+    rows.replaceChildren();
+    $('sweet-title').textContent=stage==='start'?'시작 문단 선택':'끝 문단 선택';
+    let focusRow;
+    for(const u of P.getAllUnits()){
+      const blocks=P.parseUnit(u.el,u.part);
+      const txt=blocks.map(b=>b.type==='img'?'[이미지]':b.type==='hr'?'―':(b.runs||[]).map(r=>r.t).join('')).join(' ').trim();
+      if(!txt)continue;
+      const btn=document.createElement('button');
+      const speaker=P.getRole(u.bubble)==='user'?'나':'AI';
+      const selected=start && start.el===u.el && start.part===u.part;
+      const label=document.createElement('span');
+      label.textContent=(selected?'✓ 시작 · ':'')+speaker;
+      if (selected)btn.classList.add('sweet-selected');
+      btn.append(label,txt.slice(0,140)+(txt.length>140?'…':''));
+      const r=u.el.getBoundingClientRect();
+      if(selected || (!focusRow && r.bottom>64 && r.top<innerHeight-80))focusRow=btn;
+      btn.addEventListener('click',()=>{
+        closeChoices();
+        if(!u.bubble.isConnected || !u.el.isConnected){showChoices();return;}
+        const first=stage==='start';
+        tryPick(u);
+        if(first && stage==='end')showChoices();
+      });
+      rows.appendChild(btn);
+    }
+    if(!rows.children.length){toast('표시된 본문이 없어요. 채팅을 조금 스크롤한 뒤 다시 눌러 주세요.');return;}
+    $('sweet-choices').classList.remove('hidden');
+    if(focusRow)rows.scrollTop=Math.max(0,focusRow.offsetTop-40);
+  }
+  $('sweet-list').addEventListener('click',showChoices);
+  $('sweet-back').addEventListener('click',closeChoices);
   // 코드 블록 안 문단 하나에 표시 (페이지 위에 얇은 상자를 얹는다)
+  const markStyles=new Map();
   function markPart(u, cls) {
+    const tree=u.el.getRootNode();
+    if(tree instanceof ShadowRoot && !markStyles.has(tree)){
+      const style=document.createElement('style');
+      style.textContent='.cc-start{outline:2px solid #ff9500!important}.cc-picked{outline:2px solid #007aff!important}';
+      tree.appendChild(style);markStyles.set(tree,style);
+    }
     if (u.part === undefined) { u.el.classList.add(cls); return; }
     const b = P.partRects(u.el)[u.part];
     if (!b) { u.el.classList.add(cls); return; }
@@ -3991,20 +4151,15 @@ const CC_CSS = "/* ===== 아이폰 느낌 기본값 ===== */\n.cc-root {\n  --bg
     document.body.appendChild(d);
   }
 
-  listen(document,'click', e => {
-    if (stage === 'idle') return;
-    if (e.composedPath().includes(host)) return;
-    const u = unitFromEvent(e);
-    if (!u) return;
-    e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation();
+  function selectUnit(u) {
     if (stage === 'start') {
       start = { el: u.el, part: u.part, bubble: u.bubble, role: P.getRole(u.bubble), blocks: P.parseUnit(u.el, u.part), key: P.unitKey(u) };
-      prefetchImages(P.getBubbles().map(b => b.closest(P.SELECTORS.group) || b));
+      // Only load images in the chosen range when the editor opens.
       markPart(u, 'cc-start');
       seen = []; seenKeys = new Map();
-      recordUnits();
       try { seenObserver.observe(document.body, { childList: true, subtree: true }); } catch (e) { /* 무시 */ }
       stage = 'end';
+      try { recordUnits(); } catch { /* live selection remains available */ }
       showBar('2', '끝 문단을 눌러 주세요', '스크롤해서 찾아도 돼요 · 같은 문단을 또 누르면 그 문단만', { orange: true });
       return;
     }
@@ -4021,7 +4176,8 @@ const CC_CSS = "/* ===== 아이폰 느낌 기본값 ===== */\n.cc-root {\n  --bg
         const live = all.slice(Math.min(a0, b0), Math.max(a0, b0) + 1);
         live.forEach(x => markPart(x, 'cc-picked'));
         const msgs = P.collectUnits(live);
-        setTimeout(() => {
+        finishTimer=setTimeout(() => {
+          if(!sameChat())return;
           stopPicking(true);
           if (!msgs.length) { toast('가져올 내용이 없어요.'); updateLauncher(); return; }
           openEditor({ messages: msgs, meta: { url: location.href, at: Date.now() }, edits: {} });
@@ -4033,7 +4189,7 @@ const CC_CSS = "/* ===== 아이폰 느낌 기본값 ===== */\n.cc-root {\n  --bg
     const endKey = P.unitKey(u);
     let a = seen.findIndex(x => x.key === start.key);
     const b = seen.findIndex(x => x.key === endKey);
-    if (b === -1) return;
+    if (b === -1) { toast('문단 위치가 바뀌었어요. 목록에서 끝 문단을 다시 선택해 주세요.'); return; }
     if (a === -1) { // 혹시 시작 문단 기록이 없으면 맨 앞에
       const rec = { key: start.key, bkey: P.bubbleKey(start.bubble), role: start.role, blocks: start.blocks, el: start.el, part: start.part };
       seen.unshift(rec); a = 0;
@@ -4043,12 +4199,13 @@ const CC_CSS = "/* ===== 아이폰 느낌 기본값 ===== */\n.cc-root {\n  --bg
     picked.forEach(x => { if (x.el && x.el.isConnected) markPart(x, 'cc-picked'); });
     const list = picked.map(x => ({ el: x.key.replace(/\.\d+$/, ''), part: x.part, bubble: x.bkey, role: x.role, blocks: clone(x.blocks) }));
     const messages = P.collectUnits(list);
-    setTimeout(() => {
+    finishTimer=setTimeout(() => {
+      if(!sameChat())return;
       stopPicking(true);
       if (!messages.length) { toast('가져올 내용이 없어요.'); updateLauncher(); return; }
       openEditor({ messages, meta: { url: location.href, at: Date.now() }, edits: {} });
     }, 180);
-  }, true);
+  }
   listen(document,'keydown', e => { if (e.key === 'Escape' && stage !== 'idle') stopPicking(); }, true);
 
   /* ---------- 캡처 실행 버튼: 화면 하단 고정 ---------- */
@@ -4129,7 +4286,7 @@ const CC_CSS = "/* ===== 아이폰 느낌 기본값 ===== */\n.cc-root {\n  --bg
     placeRun();
   }
   updateLauncher();
-  function syncChat(){ host.style.display=editorOpen || document.querySelector(P.SELECTORS.bubble)?'':'none'; }
+  function syncChat(){ if(stage!=='idle')sameChat(); host.style.display=editorOpen || document.querySelector(P.SELECTORS.bubble)?'':'none'; }
   syncChat();
   runBtn.addEventListener('contextmenu',e=>{
     e.preventDefault(); dragEnd();
@@ -6078,8 +6235,18 @@ const CC_CSS = "/* ===== 아이폰 느낌 기본값 ===== */\n.cc-root {\n  --bg
   $('save-file').addEventListener('click', async () => {
     const f = saved.files;
     heartBurst($('save-file'));
-    for (const x of f) { download(x, x.name); await new Promise(r => setTimeout(r, 450)); }
-    toast('내려받았어요 ✨', 1600);
+    const button=$('save-file');
+    if(button.disabled)return;
+    button.disabled=true;
+    try {
+      const native=window.lumiverseNativeDownloads;
+      for(const x of f){
+        if(typeof native?.saveBlob==='function') await native.saveBlob(x,x.name);
+        else { download(x,x.name); await new Promise(r=>setTimeout(r,450)); }
+      }
+      toast(native?.saveBlob?'저장했어요 ✨':'다운로드를 요청했어요.',1600);
+    } catch { toast('파일을 저장하지 못했어요. 저장 권한과 남은 공간을 확인해 주세요.',3200); }
+    finally {button.disabled=false;}
   });
   $('save-copy').addEventListener('click', async () => {
     try {
